@@ -308,6 +308,98 @@ fn log_restart(what: &str, detail: &str, attempt: u32) {
     }
 }
 
+/// Test only breadbug trigger: when set to a positive tick count, the
+/// keeper loop panics after that many ticks. Checked once at startup after
+/// bug reporting is enabled. Never set this in a service unit: it exists so
+/// isolated verification can induce a real panic in this release binary
+/// against a private breadd socket without touching the live clipboard.
+const TEST_PANIC_AFTER_TICKS_ENV: &str = "BREADCLIPD_TEST_PANIC_AFTER_TICKS";
+
+/// Test only breadbug trigger: when set to a positive tick count, the
+/// keeper loop faults with SIGSEGV after that many ticks. Same gating and
+/// justification as TEST_PANIC_AFTER_TICKS_ENV.
+const TEST_SEGV_AFTER_TICKS_ENV: &str = "BREADCLIPD_TEST_SEGV_AFTER_TICKS";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BreadbugTestTrigger {
+    Panic(u64),
+    Segv(u64),
+}
+
+impl BreadbugTestTrigger {
+    fn is_due(self, ticks: u64) -> bool {
+        match self {
+            Self::Panic(after) | Self::Segv(after) => ticks >= after,
+        }
+    }
+}
+
+fn breadbug_test_trigger_from(
+    panic_after: Option<&str>,
+    segv_after: Option<&str>,
+) -> Option<BreadbugTestTrigger> {
+    fn parse_positive(value: &str) -> Option<u64> {
+        value.trim().parse::<u64>().ok().filter(|n| *n > 0)
+    }
+    if let Some(after) = panic_after.and_then(parse_positive) {
+        return Some(BreadbugTestTrigger::Panic(after));
+    }
+    segv_after
+        .and_then(parse_positive)
+        .map(BreadbugTestTrigger::Segv)
+}
+
+fn breadbug_test_trigger() -> Option<BreadbugTestTrigger> {
+    breadbug_test_trigger_from(
+        env::var(TEST_PANIC_AFTER_TICKS_ENV).ok().as_deref(),
+        env::var(TEST_SEGV_AFTER_TICKS_ENV).ok().as_deref(),
+    )
+}
+
+#[inline(never)]
+fn breadbug_test_panic() {
+    panic!("breadbug test panic");
+}
+
+/// Deliberate null store for the test only SIGSEGV trigger. A raw store is
+/// used instead of a null pointer write because debug builds check the
+/// pointer and would panic instead of faulting.
+#[cfg(target_arch = "x86_64")]
+#[inline(never)]
+fn breadbug_test_segv_site() -> u32 {
+    let ptr = std::hint::black_box(std::ptr::null_mut::<u8>());
+    // SAFETY: deliberately invalid; the test trigger path is meant to fault.
+    unsafe {
+        std::arch::asm!("mov byte ptr [{0}], 1", in(reg) ptr, options(nostack));
+    }
+    loop {
+        std::hint::spin_loop();
+    }
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+#[inline(never)]
+fn breadbug_test_segv_site() -> u32 {
+    let ptr = std::hint::black_box(std::ptr::null_mut::<u8>());
+    // SAFETY: deliberately invalid; the test trigger path is meant to fault.
+    unsafe {
+        ptr.write_volatile(1);
+    }
+    loop {
+        std::hint::spin_loop();
+    }
+}
+
+#[inline(never)]
+fn breadbug_test_segv_caller() -> u32 {
+    std::hint::black_box(1u32).wrapping_add(breadbug_test_segv_site())
+}
+
+#[inline(never)]
+fn breadbug_test_segv_outer() -> u32 {
+    std::hint::black_box(2u32).wrapping_add(breadbug_test_segv_caller())
+}
+
 /// Runs one `wl-paste --watch` watcher for the daemon's whole lifetime,
 /// restarting it with capped backoff whenever it exits (e.g. the compositor
 /// connection dropped). `primary` selects the middle-click primary selection
@@ -407,6 +499,10 @@ fn main() {
     // the stack and, through the heartbeat, freeze detection.
     let bug = privacy_clients::enable_reporting();
 
+    // Test only: parsed once here, after reporting is enabled, and fired
+    // from the keeper loop below. Absent in every normal deployment.
+    let breadbug_test_trigger = breadbug_test_trigger();
+
     // Long-lived, so this uses BreadClient::subscribe (a persistent
     // background thread with its own reconnect/backoff loop) rather than a
     // one-shot connection: the same client type capture_once() uses for
@@ -431,8 +527,20 @@ fn main() {
     // the process (and the singleton guard above) alive.
     // Ticking here (not from the watcher threads, which are idle whenever
     // nothing is copied) means a stopped or wedged process goes quiet.
+    let mut ticks: u64 = 0;
     loop {
         bug.tick();
+        ticks += 1;
+        if let Some(trigger) = breadbug_test_trigger {
+            if trigger.is_due(ticks) {
+                match trigger {
+                    BreadbugTestTrigger::Panic(_) => breadbug_test_panic(),
+                    BreadbugTestTrigger::Segv(_) => {
+                        breadbug_test_segv_outer();
+                    }
+                }
+            }
+        }
         thread::sleep(Duration::from_secs(1));
     }
 }
@@ -479,6 +587,30 @@ mod tests {
         assert_eq!(restart_delay(3), Duration::from_secs(8));
         assert_eq!(restart_delay(4), Duration::from_secs(16));
         assert_eq!(restart_delay(100), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn breadbug_test_trigger_parses_positive_counts_with_panic_priority() {
+        assert_eq!(
+            breadbug_test_trigger_from(Some("3"), Some("9")),
+            Some(BreadbugTestTrigger::Panic(3))
+        );
+        assert_eq!(
+            breadbug_test_trigger_from(None, Some(" 2 ")),
+            Some(BreadbugTestTrigger::Segv(2))
+        );
+        assert_eq!(breadbug_test_trigger_from(Some("0"), Some("x")), None);
+        assert_eq!(breadbug_test_trigger_from(None, None), None);
+    }
+
+    #[test]
+    fn breadbug_test_trigger_is_due_only_at_or_after_its_count() {
+        let panic_trigger = BreadbugTestTrigger::Panic(3);
+        assert!(!panic_trigger.is_due(2));
+        assert!(panic_trigger.is_due(3));
+        assert!(panic_trigger.is_due(4));
+        let segv_trigger = BreadbugTestTrigger::Segv(1);
+        assert!(segv_trigger.is_due(1));
     }
 
     #[test]
