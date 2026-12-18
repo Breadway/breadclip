@@ -139,8 +139,6 @@ version = "0.7.2"
 source = "git+https://git.breadway.dev/Breadway/bread-ecosystem?tag=v0.7.2#30517f161724132cdeb658c04cf5e490be07ee73"
 dependencies = [
  "dirs 5.0.1",
- "gtk4",
- "gtk4-layer-shell",
  "serde",
  "serde_json",
  "toml_edit 0.22.27",
@@ -161,13 +159,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "bread-utils"
+version = "0.8.2"
+source = "git+https://git.breadway.dev/Breadway/bread-ecosystem?tag=v0.8.2#bdde47a55d1bb279fbdd99fd2b7e34fd49dffd73"
+dependencies = [
+ "bread-shared",
+ "crossbeam-queue",
+ "dirs 5.0.1",
+ "gtk4",
+ "gtk4-layer-shell",
+ "libc",
+ "log",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "breadclip"
 version = "0.4.0"
 dependencies = [
  "anyhow",
  "bread-screenshots",
  "bread-theme",
- "bread-utils 0.7.2",
+ "bread-utils 0.8.2",
  "breadclip-core",
  "clap",
  "gtk4",
