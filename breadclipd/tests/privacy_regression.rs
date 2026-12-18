@@ -88,7 +88,7 @@ fn later_client_keeps_panic_payload_redacted_and_app_version() {
         .expect("panic marker delivered");
     let marker = &panic["params"]["marker"];
     assert_eq!(marker["message"], "(message omitted by the app)");
-    assert_eq!(marker["app_version"], "0.3.0");
+    assert_eq!(marker["app_version"], env!("CARGO_PKG_VERSION"));
     let wire = serde_json::to_string(&*messages).unwrap();
     assert!(!wire.contains("CLIP19_SYNTHETIC_PRIVATE_TEXT_7f42"));
     assert!(!marker["location"].is_null());
