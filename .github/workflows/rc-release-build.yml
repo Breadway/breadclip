@@ -35,10 +35,23 @@ jobs:
           fi
           bash ci/build.sh cargo build --release --locked --target-dir target
 
+      - name: capture debug symbols
+        run: |
+          set -euo pipefail
+          mkdir -p symbols
+          cp target/release/breadclip target/release/breadclipd symbols/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: breadclip-symbols
+          path: symbols/
+
       - name: stage artifacts
         run: |
           set -euo pipefail
           mkdir -p dist
+          cp "target/release/breadclip" "dist/breadclip.unstripped"
+          cp "target/release/breadclipd" "dist/breadclipd.unstripped"
           cp "target/release/breadclip" "dist/breadclip-x86_64"
           strip "dist/breadclip-x86_64"
           sha256sum "dist/breadclip-x86_64" | awk '{print $1}' > "dist/breadclip-x86_64.sha256"
