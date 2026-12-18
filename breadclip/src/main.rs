@@ -1,3 +1,4 @@
+mod breadbug;
 mod css;
 mod screenshot;
 
@@ -599,6 +600,11 @@ fn run_ui(entries: Vec<ClipEntry>, screenshot_req: Option<screenshot::Screenshot
 // ---- Main -------------------------------------------------------------------
 
 fn main() {
+    breadbug::enable(
+        "clip",
+        breadbug::strict_options(env!("CARGO_PKG_VERSION")),
+        "BREADCLIP_TEST_PANIC_AFTER_TICKS",
+    );
     // Surface `tracing::warn!`/`error!` from bread-theme / bread-utils:
     // dropped silently before (no subscriber). `RUST_LOG` overrides; default
     // is warn+ so a normal popup stays quiet.
