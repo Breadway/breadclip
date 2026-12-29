@@ -20,8 +20,8 @@ When starting work on a new feature, create branch `feature/<feature-name>`.
 When working on a bug or issue, create branch `fix/<issue you are fixing>`.
 
 ## Remotes
-- `origin`: Forgejo (`git.breadway.dev` via Hestia, SSH), authoritative.
-- `github`: GitHub mirror. Push `origin` only; GitHub auto-mirrors.
+- `origin`: GitHub (`https://github.com/Breadway/breadclip.git`), authoritative. Push and open PRs here.
+- `forgejo`: `git.breadway.dev`, a copy that is made from GitHub on a timer. Do not push or merge there.
 
 ## CI
 - `check.yml`: clippy + test, triggers on push to `feature/**`/`fix/**`.
