@@ -115,7 +115,7 @@ History is stored under `$XDG_DATA_HOME/breadclip/` (typically `~/.local/share/b
 
 | Path | Contents |
 |------|----------|
-| `history.db` | SQLite database of all entries |
+| `history.db` | SQLite database of all entries. Other programs should ask `breadclipd` instead, see [PROTOCOL.md](PROTOCOL.md) |
 | `images/` | PNG/JPEG files for image entries |
 
 The daemon trims the oldest non-pinned entries automatically, keeping at
