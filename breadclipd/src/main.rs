@@ -1,6 +1,7 @@
 mod content_kind;
 mod ignore_rules;
 mod privacy_clients;
+mod serve;
 
 use bread_utils::singleton::{try_acquire, Acquire};
 use breadclip_core::{CaptureSource, HistoryDb};
@@ -451,7 +452,7 @@ fn main() {
     // flock(2)-based singleton (bread_utils::singleton): lock ownership is
     // kernel-atomic and released automatically the instant this process
     // dies, so there's no stale-pid-file case to reason about.
-    let _singleton = match try_acquire("breadclipd") {
+    let singleton = match try_acquire("breadclipd") {
         Ok(Acquire::Acquired(guard)) => Some(guard),
         Ok(Acquire::HeldByOther(pid)) => {
             eprintln!("breadclipd: already running (pid {:?})", pid);
@@ -514,6 +515,15 @@ fn main() {
         handle_command(&event.event, &event.data);
     });
 
+    // Without the lock another breadclipd may own the socket.
+    if singleton.is_some() {
+        match serve::path().map(|path| serve::listen(&path)) {
+            Some(Ok(())) => {}
+            Some(Err(e)) => eprintln!("breadclipd: no local interface: {e}"),
+            None => eprintln!("breadclipd: no local interface: XDG_RUNTIME_DIR is not set"),
+        }
+    }
+
     // Regular-clipboard watcher, always on.
     let clipboard_exe = exe.clone();
     thread::spawn(move || watch_loop(clipboard_exe, false));
@@ -560,7 +570,7 @@ mod tests {
         LOCK.get_or_init(|| std::sync::Mutex::new(()))
     }
 
-    fn with_isolated_history<F: FnOnce()>(f: F) {
+    pub fn with_isolated_history<F: FnOnce()>(f: F) {
         let _guard = env_test_lock().lock().unwrap_or_else(|p| p.into_inner());
         let dir = tempfile::tempdir().expect("tempdir");
         std::env::set_var("XDG_DATA_HOME", dir.path());
